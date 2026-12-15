@@ -4,9 +4,13 @@ trap 'echo "ERROR: $BASH_SOURCE:$LINENO $BASH_COMMAND" >&2' ERR
 
 mkdir -p /ssl/webroot
 
-# Depend on the nginx service to be up (so that Let's encrypt can potentially
-# immediately create some keys for which it needs a running HTTP server).
-while ! pgrep -P 1 nginx >/dev/null ; do
+# Depend on the nginx service to be up and to have read its configuration, which is when nginx writes its PID file
+# (the nginx service removes a PID file left from before it starts nginx). Let's encrypt can then immediately create
+# some keys for which it needs a running HTTP server. And docker-gen reloads nginx after it renders the template for
+# the first time, which fails while there is no PID file yet. docker-gen does not retry a failed reload, so nginx
+# would keep serving the configuration it read when it started, e.g., the one rendered before the container
+# restarted, with addresses which containers do not have anymore.
+until NGINX_PID="$(pgrep -P 1 -x nginx)" && [ "$(cat /run/nginx.pid 2>/dev/null)" = "${NGINX_PID}" ]; do
   sleep 1
 done
 
